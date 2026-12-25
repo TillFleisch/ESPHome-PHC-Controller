@@ -27,6 +27,7 @@ A example configuration can be found [here](example.yaml)
 
 - **id**(**Required**, string): Controller ID which will be used for entity configuration.
 - **uart_id**(**Required**, string): ID of the UART-Component connected to the PHC-Bus
+- **command_interval**(**Optional**, time): Minimum pause between two switching commands for AMD outputs. Commands are queued and sent one after another, since simultaneous commands get lost on the bus. Defaults to `200ms`.
 
 ## AMD(Output module/Ausgangsmodul) as switch
 

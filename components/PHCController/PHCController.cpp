@@ -91,7 +91,9 @@ namespace esphome
                 return;
             }
 
-            if (!states_synced_)
+            process_command_queue();
+
+            if (!states_synced_ && !command_active_ && command_queue_.empty())
             {
                 if (millis() - last_message_time_ > INITIAL_SYNC_DELAY * 1000)
                 {
@@ -108,6 +110,7 @@ namespace esphome
             if (flow_control_pin_ != NULL)
                 LOG_PIN("flow_control_pin: ", flow_control_pin_);
 
+            ESP_LOGCONFIG(TAG, "Command interval: %u ms", (unsigned)command_interval_);
             ESP_LOGCONFIG(TAG, "PHC - NR. of  AMD: %i", amds_.size());
             ESP_LOGCONFIG(TAG, "PHC - NR. of  JRM: %i", jrms_.size());
             ESP_LOGCONFIG(TAG, "PHC - NR. of  EMD: %i", emds_.size());
@@ -221,6 +224,10 @@ namespace esphome
                             handled = true;
                         }
                     }
+
+                    if (command_active_ && active_command_.amd->get_address() == device_id)
+                        command_acknowledged_ = true;
+
                     if (!handled)
                         ESP_LOGI(TAG, "No configuration found for Message from (AMD/JRM) Module: [DIP: %i]", device_id);
                 }
@@ -337,6 +344,91 @@ namespace esphome
                 jrm.second->sync_state();
                 delay(40);
             }
+        }
+
+        void PHCController::enqueue_command(AMD_binary::AMD *amd, bool state)
+        {
+            // Commands for the same output stay together, otherwise other commands would stretch on/off pulses (dimmers)
+            auto position = active_command_.amd == amd ? command_queue_.begin() : command_queue_.end();
+            for (auto it = command_queue_.begin(); it != command_queue_.end(); ++it)
+            {
+                if (it->amd == amd)
+                    position = std::next(it);
+            }
+
+            // The same request is already waiting
+            if (position != command_queue_.begin() && std::prev(position)->amd == amd && std::prev(position)->state == state)
+                return;
+
+            command_queue_.insert(position, {amd, state, millis()});
+        }
+
+        bool PHCController::has_pending_command(AMD_binary::AMD *amd)
+        {
+            if (command_active_ && active_command_.amd == amd)
+                return true;
+
+            for (auto const &command : command_queue_)
+            {
+                if (command.amd == amd)
+                    return true;
+            }
+            return false;
+        }
+
+        void PHCController::process_command_queue()
+        {
+            if (command_active_)
+            {
+                AMD_binary::AMD *amd = active_command_.amd;
+
+                if (command_acknowledged_ && amd->get_state() == active_command_.state)
+                {
+                    command_active_ = false;
+                    last_command_end_ = millis();
+                    return;
+                }
+
+                // Wait before retransmitting
+                if (millis() - last_transmission_ <= RESEND_TIMEOUT)
+                    return;
+
+                if (resend_counter_ >= MAX_RESENDS)
+                {
+                    command_active_ = false;
+                    last_command_end_ = millis();
+                    amd->command_failed();
+                    return;
+                }
+
+                // An answer with the wrong state means that the module took the message for a retransmit
+                amd->send_state(active_command_.state, command_acknowledged_);
+                command_acknowledged_ = false;
+                last_transmission_ = millis();
+                resend_counter_++;
+                return;
+            }
+
+            if (command_queue_.empty())
+                return;
+
+            Command next = command_queue_.front();
+
+            // Keep the requested spacing (at most the interval) between commands for the same output
+            uint32_t pause = command_interval_;
+            if (next.amd == active_command_.amd)
+                pause = std::min(pause, next.requested_at - active_command_.requested_at);
+
+            if (active_command_.amd != NULL && millis() - last_command_end_ < pause)
+                return;
+
+            command_queue_.pop_front();
+            active_command_ = next;
+            command_active_ = true;
+            command_acknowledged_ = false;
+            resend_counter_ = 0;
+            next.amd->send_state(next.state, true);
+            last_transmission_ = millis();
         }
 
         void PHCController::write_array(const uint8_t *data, size_t len, bool allow_weak_operation)

@@ -22,7 +22,7 @@ namespace esphome
             void loop() override;
             void sync_state() override
             {
-                write_state(get_state());
+                send_state(get_state(), true);
             };
             uint8_t get_device_class_id()
             {
@@ -30,11 +30,27 @@ namespace esphome
             };
 
             /**
-             * @brief Write a boolean state to this entity which should be propagated to hardware
+             * @brief Write a boolean state to this entity which should be propagated to hardware.
+             * The command is queued by the controller, such that only one command is on the bus at a time.
              *
              * @param state new State the entity should write to hardware
              */
             void write_state(bool state);
+
+            /**
+             * @brief Write a single switching message to the bus. Used by the controller to process queued commands.
+             *
+             * @param state The requested output state
+             * @param new_message True for a new message, false if the previous message is repeated
+             */
+            void send_state(bool state, bool new_message);
+
+            /**
+             * @brief Called by the controller if the module did not confirm a command.
+             *
+             */
+            void command_failed();
+
             void dump_config() override;
 
             /**
@@ -63,16 +79,10 @@ namespace esphome
             bool target_state = false;
 
             /**
-             * @brief Timestamp of the last request sent by this entity
+             * @brief Determines if a state has been requested since start-up
              *
              */
-            long int last_request = 0;
-
-            /**
-             * @brief Resend counter for non-acknowledged messages
-             *
-             */
-            int resend_counter = 0;
+            bool commanded_ = false;
         };
 
         /**
