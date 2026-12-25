@@ -33,6 +33,14 @@ CONFIG_SCHEMA = (
     .extend(uart.UART_DEVICE_SCHEMA)
 )
 
+FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
+    "PHCController",
+    baud_rate=19200,
+    data_bits=8,
+    parity="NONE",
+    stop_bits=2,
+)
+
 
 def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
