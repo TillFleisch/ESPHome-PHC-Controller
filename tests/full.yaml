@@ -24,6 +24,7 @@ uart:
 PHCController:
   id: controller1
   uart_id: bus
+  command_interval: 200ms
 
 switch:
   - platform: AMD

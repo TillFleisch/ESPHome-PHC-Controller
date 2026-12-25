@@ -7,6 +7,9 @@
 #include "../EMD/EMD.h"
 #include "../EMD/EMD_light.h"
 #include "../JRM/JRM.h"
+#include <algorithm>
+#include <deque>
+#include <iterator>
 
 #define FLOW_PIN_PULL_HIGH_DELAY 0
 #define FLOW_PIN_PULL_LOW_DELAY 0
@@ -48,6 +51,31 @@ namespace esphome
             {
                 flow_control_pin_ = pin;
             };
+
+            /**
+             * @brief Set the minimum pause between two switching commands
+             *
+             * @param interval Pause in milliseconds
+             */
+            void set_command_interval(uint32_t interval)
+            {
+                command_interval_ = interval;
+            };
+
+            /**
+             * @brief Queue a switching command for an output. Commands are sent one after another.
+             *
+             * @param amd The output which should be switched
+             * @param state The requested state
+             */
+            void enqueue_command(AMD_binary::AMD *amd, bool state);
+
+            /**
+             * @brief Determines if a command for the given output is waiting or in progress
+             *
+             * @param amd The output
+             */
+            bool has_pending_command(AMD_binary::AMD *amd);
 
             /**
              * @brief Get the ToggleMap used by this controller
@@ -142,6 +170,46 @@ namespace esphome
              */
             void setup_known_modules();
             void sync_states();
+
+            /**
+             * @brief Sends queued commands, waits for their confirmation and repeats them if necessary.
+             *
+             */
+            void process_command_queue();
+
+            /**
+             * @brief A switching command for a single output
+             *
+             */
+            struct Command
+            {
+                AMD_binary::AMD *amd;
+                bool state;
+                uint32_t requested_at;
+            };
+
+            /**
+             * @brief Commands waiting for the bus
+             *
+             */
+            std::deque<Command> command_queue_;
+
+            /**
+             * @brief The command currently in progress, or the previous one if none is active
+             *
+             */
+            Command active_command_ = {NULL, false, 0};
+            bool command_active_ = false;
+            bool command_acknowledged_ = false;
+            int resend_counter_ = 0;
+            uint32_t last_transmission_ = 0;
+            uint32_t last_command_end_ = 0;
+
+            /**
+             * @brief Minimum pause between two commands in milliseconds
+             *
+             */
+            uint32_t command_interval_ = 200;
 
             HighFrequencyLoopRequester high_freq_;
 
